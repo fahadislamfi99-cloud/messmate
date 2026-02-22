@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monthly Report — MessMate</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="app-wrapper">
+    <div class="main-content">
+      <div class="topbar">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button class="sidebar-toggle" id="sidebarToggle">☰</button>
+          <h1 class="topbar-title">📋 Monthly Report</h1>
+        </div>
+        <button class="btn-accent" onclick="window.print()">🖨️ Print</button>
+      </div>
+
+      <div class="page-content">
+        <div class="filter-bar">
+          <select id="filterMonth"></select>
+          <select id="filterYear"></select>
+          <button class="btn-accent" onclick="generateReport()">📊 Generate Report</button>
+        </div>
+
+        <!-- Report Overview Cards -->
+        <div class="stats-grid" id="reportStats" style="margin-bottom:1rem;"></div>
+
+        <!-- Meal Rate Highlight -->
+        <div class="rate-highlight" id="mealRateCard" style="display:none;">
+          <div>
+            <div style="font-size:0.75rem; color:var(--text-muted); font-weight:600; text-transform:uppercase; letter-spacing:0.05em;">Meal Rate</div>
+            <div class="rate-value" id="mealRateValue">৳ 0.00</div>
+            <div style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">per meal</div>
+          </div>
+          <div>
+            <div style="font-size:0.75rem; color:var(--text-muted); font-weight:600; text-transform:uppercase; letter-spacing:0.05em; text-align:right;">Formula</div>
+            <div style="font-size:0.85rem; color:var(--text); text-align:right; margin-top:4px;">
+              Total Bazar ÷ Total Meals
+            </div>
+            <div id="mealRateFormula" style="font-size:0.8rem; color:var(--text-muted); text-align:right; margin-top:2px;"></div>
+          </div>
+        </div>
+
+        <!-- Per Member Bills -->
+        <div class="card" id="reportCard" style="display:none;">
+          <div class="card-header">
+            <h3 class="card-title" id="reportTitle">Monthly Bills</h3>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th style="text-align:center;">🌅</th>
+                  <th style="text-align:center;">☀️</th>
+                  <th style="text-align:center;">🌙</th>
+                  <th style="text-align:center;">Total Meals</th>
+                  <th style="text-align:right;">Meal Cost</th>
+                  <th style="text-align:right;">Total Spent</th>
+                  <th style="text-align:right;">Balance</th>
+                  <th style="text-align:right;">Status</th>
+                </tr>
+              </thead>
+              <tbody id="reportTableBody">
+                <tr><td colspan="9" class="empty-state"><div class="empty-icon">📊</div><p>Select month and click Generate Report</p></td></tr>
+              </tbody>
+              <tfoot id="reportTableFoot"></tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div id="balanceExplanation" style="display:none; margin-top:1rem;" class="card">
+          <div class="card-body">
+            <h4 style="font-family:'Syne',sans-serif; margin-bottom:0.75rem; font-size:0.9rem;">How it's calculated</h4>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; font-size:0.85rem; color:var(--text-muted);">
+              <div>
+                <span class="badge-custom badge-positive" style="margin-bottom:6px; display:inline-block;">Will Receive</span>
+                <p>Member spent <strong>more</strong> on bazar than their meal cost. They'll receive the difference from others.</p>
+              </div>
+              <div>
+                <span class="badge-custom badge-negative" style="margin-bottom:6px; display:inline-block;">Needs to Pay</span>
+                <p>Member spent <strong>less</strong> on bazar than their meal cost. They need to pay the difference to others.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/sidebar.js"></script>
+  <script>
+    if (!auth.requireAuth()) throw new Error('Not authenticated');
+
+    function init() {
+      utils.populateMonthYearSelects('filterMonth', 'filterYear');
+      generateReport();
+    }
+
+    async function generateReport() {
+      const month = document.getElementById('filterMonth').value;
+      const year = document.getElementById('filterYear').value;
+
+      const statsGrid = document.getElementById('reportStats');
+      statsGrid.innerHTML = `<div class="loading" style="grid-column:1/-1"><div class="spinner"></div>Calculating...</div>`;
+
+      const res = await api.get(`/reports/monthly?month=${month}&year=${year}`);
+      
+      if (!res || !res.ok) {
+        toast.error('Failed to generate report');
+        statsGrid.innerHTML = '';
+        return;
+      }
+
+      const r = res.data.report;
+
+      // Stats
+      statsGrid.innerHTML = `
+        <div class="stat-card orange">
+          <div class="stat-icon">💰</div>
+          <div class="stat-value">${utils.formatCurrency(r.totalBazar)}</div>
+          <div class="stat-label">Total Bazar Expense</div>
+        </div>
+        <div class="stat-card green">
+          <div class="stat-icon">🍽️</div>
+          <div class="stat-value">${r.totalMeals}</div>
+          <div class="stat-label">Total Meals</div>
+        </div>
+        <div class="stat-card blue">
+          <div class="stat-icon">📊</div>
+          <div class="stat-value">${utils.formatCurrency(r.mealRate)}</div>
+          <div class="stat-label">Meal Rate</div>
+        </div>
+        <div class="stat-card yellow">
+          <div class="stat-icon">👥</div>
+          <div class="stat-value">${r.memberReports.length}</div>
+          <div class="stat-label">Active Members</div>
+        </div>
+      `;
+
+      // Meal rate card
+      document.getElementById('mealRateCard').style.display = 'flex';
+      document.getElementById('mealRateValue').textContent = utils.formatCurrency(r.mealRate);
+      document.getElementById('mealRateFormula').textContent = `${utils.formatCurrency(r.totalBazar)} ÷ ${r.totalMeals} meals`;
+
+      // Report title
+      document.getElementById('reportTitle').textContent = `${r.monthName} ${r.year} — Member Bills`;
+      document.getElementById('reportCard').style.display = 'block';
+      document.getElementById('balanceExplanation').style.display = 'block';
+
+      const tbody = document.getElementById('reportTableBody');
+      
+      if (r.memberReports.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="9"><div class="empty-state"><div class="empty-icon">📭</div><p>No data for this month</p></div></td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = r.memberReports.map(m => {
+        const balanceClass = m.balance > 0 ? 'report-positive' : (m.balance < 0 ? 'report-negative' : 'report-neutral');
+        const balanceLabel = m.balance > 0 
+          ? `+${utils.formatCurrency(m.balance)}` 
+          : (m.balance < 0 ? `-${utils.formatCurrency(Math.abs(m.balance))}` : '৳0.00');
+        
+        const statusBadge = m.needsToPay > 0 
+          ? `<span class="badge-custom badge-negative">Pay ${utils.formatCurrency(m.needsToPay)}</span>`
+          : (m.willReceive > 0 
+            ? `<span class="badge-custom badge-positive">Receive ${utils.formatCurrency(m.willReceive)}</span>`
+            : `<span class="badge-custom" style="background:var(--surface2); color:var(--text-muted);">Settled</span>`);
+
+        return `
+          <tr>
+            <td>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <div style="width:28px;height:28px;background:var(--accent);border-radius:6px;display:flex;align-items:center;justify-content:center;font-family:'Syne',sans-serif;font-weight:700;font-size:0.7rem;color:white;">
+                  ${utils.getInitials(m.memberName)}
+                </div>
+                <div>
+                  <div style="font-weight:600; font-size:0.875rem;">${m.memberName}</div>
+                </div>
+              </div>
+            </td>
+            <td style="text-align:center; color:var(--yellow);">${m.totalBreakfast}</td>
+            <td style="text-align:center; color:var(--accent);">${m.totalLunch}</td>
+            <td style="text-align:center; color:var(--blue);">${m.totalDinner}</td>
+            <td style="text-align:center; font-weight:700;">${m.totalMeals}</td>
+            <td style="text-align:right; color:var(--text-muted);">${utils.formatCurrency(m.mealCost)}</td>
+            <td style="text-align:right; color:var(--green); font-weight:600;">${utils.formatCurrency(m.totalSpent)}</td>
+            <td style="text-align:right;" class="${balanceClass}">${balanceLabel}</td>
+            <td style="text-align:right;">${statusBadge}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // Footer totals
+      const totalMealCost = r.memberReports.reduce((a, m) => a + m.mealCost, 0);
+      const totalSpent = r.memberReports.reduce((a, m) => a + m.totalSpent, 0);
+      
+      document.getElementById('reportTableFoot').innerHTML = `
+        <tr class="summary-row">
+          <td colspan="4" style="padding:10px 14px;"><strong>TOTALS</strong></td>
+          <td style="text-align:center; padding:10px 14px;"><strong>${r.totalMeals}</strong></td>
+          <td style="text-align:right; padding:10px 14px; color:var(--text-muted);">${utils.formatCurrency(totalMealCost)}</td>
+          <td style="text-align:right; padding:10px 14px; color:var(--green);"><strong>${utils.formatCurrency(totalSpent)}</strong></td>
+          <td colspan="2" style="padding:10px 14px;"></td>
+        </tr>
+      `;
+    }
+
+    init();
+  </script>
+</body>
+</html>

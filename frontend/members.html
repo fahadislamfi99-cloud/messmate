@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Members — MessMate</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="app-wrapper">
+    <div class="main-content">
+      <div class="topbar">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button class="sidebar-toggle" id="sidebarToggle">☰</button>
+          <h1 class="topbar-title">👥 Members</h1>
+        </div>
+        <button class="btn-accent" onclick="openAddModal()">+ Add Member</button>
+      </div>
+
+      <div class="page-content">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">All Members</h3>
+            <span id="memberCount" style="font-size:0.8rem; color:var(--text-muted);"></span>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Email</th>
+                  <th>Phone</th>
+                  <th>Role</th>
+                  <th>Status</th>
+                  <th>Joined</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="membersTableBody">
+                <tr><td colspan="7" class="loading"><div class="spinner"></div>Loading...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add/Edit Modal -->
+  <div class="modal-overlay" id="memberModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title" id="memberModalTitle">Add Member</h3>
+        <button class="modal-close" onclick="closeMemberModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="editMemberId">
+
+        <div class="form-group">
+          <label class="form-label">Full Name</label>
+          <input type="text" class="form-control" id="memberName" placeholder="John Doe" required>
+        </div>
+
+        <div class="form-group" id="emailGroup">
+          <label class="form-label">Email Address</label>
+          <input type="email" class="form-control" id="memberEmail" placeholder="john@example.com" required>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Phone</label>
+          <input type="tel" class="form-control" id="memberPhone" placeholder="+880 17XX XXXXXX">
+        </div>
+
+        <div class="form-group" id="passwordGroup">
+          <label class="form-label">Password (default: mess1234)</label>
+          <input type="password" class="form-control" id="memberPassword" placeholder="Leave blank for default">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Role</label>
+          <select class="form-select" id="memberRole">
+            <option value="member">Member</option>
+            <option value="manager">Manager</option>
+            <option value="admin">Admin</option>
+          </select>
+        </div>
+
+        <div class="form-group" id="statusGroup" style="display:none;">
+          <label class="form-label">Status</label>
+          <select class="form-select" id="memberStatus">
+            <option value="true">Active</option>
+            <option value="false">Inactive</option>
+          </select>
+        </div>
+
+        <div style="display:flex; gap:0.75rem; justify-content:flex-end;">
+          <button class="btn-secondary" onclick="closeMemberModal()">Cancel</button>
+          <button class="btn-accent" onclick="saveMember()">Save Member</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/sidebar.js"></script>
+  <script>
+    if (!auth.requireAuth()) throw new Error('Not authenticated');
+    if (!auth.isAdmin()) { toast.error('Admin access required'); setTimeout(() => window.location.href = '/', 1000); }
+
+    async function loadMembers() {
+      const res = await api.get('/members/all');
+      const tbody = document.getElementById('membersTableBody');
+
+      if (!res || !res.ok) {
+        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--red);text-align:center;">Failed to load members</td></tr>`;
+        return;
+      }
+
+      const members = res.data.members;
+      document.getElementById('memberCount').textContent = `${members.length} total`;
+
+      if (members.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">👥</div><p>No members found</p></div></td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = members.map(m => `
+        <tr>
+          <td>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <div style="width:32px;height:32px;background:var(--accent);border-radius:8px;display:flex;align-items:center;justify-content:center;font-family:'Syne',sans-serif;font-weight:700;font-size:0.75rem;color:white;flex-shrink:0;">
+                ${utils.getInitials(m.name)}
+              </div>
+              <strong>${m.name}</strong>
+            </div>
+          </td>
+          <td style="color:var(--text-muted);">${m.email}</td>
+          <td style="color:var(--text-muted);">${m.phone || '—'}</td>
+          <td><span class="badge-custom badge-${m.role}">${m.role}</span></td>
+          <td><span class="badge-custom ${m.isActive ? 'badge-active' : 'badge-inactive'}">${m.isActive ? 'Active' : 'Inactive'}</span></td>
+          <td style="color:var(--text-muted);">${utils.formatDate(m.createdAt)}</td>
+          <td>
+            <div style="display:flex;gap:4px;">
+              <button class="btn-icon" onclick="editMember('${m._id}', '${m.name.replace(/'/g,"\\'")}', '${m.email}', '${m.phone||''}', '${m.role}', ${m.isActive})" title="Edit">✏️</button>
+              ${m.isActive ? `<button class="btn-icon danger" onclick="deactivateMember('${m._id}', '${m.name.replace(/'/g,"\\'")}')">🚫</button>` : ''}
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function openAddModal() {
+      document.getElementById('editMemberId').value = '';
+      document.getElementById('memberModalTitle').textContent = 'Add Member';
+      document.getElementById('memberName').value = '';
+      document.getElementById('memberEmail').value = '';
+      document.getElementById('memberPhone').value = '';
+      document.getElementById('memberPassword').value = '';
+      document.getElementById('memberRole').value = 'member';
+      document.getElementById('emailGroup').style.display = 'block';
+      document.getElementById('passwordGroup').style.display = 'block';
+      document.getElementById('statusGroup').style.display = 'none';
+      document.getElementById('memberModal').classList.add('open');
+    }
+
+    function editMember(id, name, email, phone, role, isActive) {
+      document.getElementById('editMemberId').value = id;
+      document.getElementById('memberModalTitle').textContent = 'Edit Member';
+      document.getElementById('memberName').value = name;
+      document.getElementById('memberEmail').value = email;
+      document.getElementById('memberPhone').value = phone;
+      document.getElementById('memberPassword').value = '';
+      document.getElementById('memberRole').value = role;
+      document.getElementById('memberStatus').value = String(isActive);
+      document.getElementById('emailGroup').style.display = 'none';
+      document.getElementById('passwordGroup').style.display = 'none';
+      document.getElementById('statusGroup').style.display = 'block';
+      document.getElementById('memberModal').classList.add('open');
+    }
+
+    function closeMemberModal() {
+      document.getElementById('memberModal').classList.remove('open');
+    }
+
+    async function saveMember() {
+      const editId = document.getElementById('editMemberId').value;
+      const name = document.getElementById('memberName').value.trim();
+      const email = document.getElementById('memberEmail').value.trim();
+      const phone = document.getElementById('memberPhone').value.trim();
+      const password = document.getElementById('memberPassword').value;
+      const role = document.getElementById('memberRole').value;
+      const isActive = document.getElementById('memberStatus').value === 'true';
+
+      if (!name) { toast.error('Name is required'); return; }
+
+      let res;
+      if (editId) {
+        res = await api.put(`/members/${editId}`, { name, phone, role, isActive });
+      } else {
+        if (!email) { toast.error('Email is required'); return; }
+        res = await api.post('/members', { name, email, phone, password: password || undefined, role });
+      }
+
+      if (res && res.ok && res.data.success) {
+        toast.success(editId ? 'Member updated!' : 'Member added!');
+        closeMemberModal();
+        loadMembers();
+      } else {
+        toast.error(res?.data?.message || 'Failed to save member');
+      }
+    }
+
+    async function deactivateMember(id, name) {
+      if (!confirm(`Deactivate ${name}?`)) return;
+      const res = await api.delete(`/members/${id}`);
+      if (res && res.ok) {
+        toast.success('Member deactivated');
+        loadMembers();
+      } else {
+        toast.error('Failed to deactivate member');
+      }
+    }
+
+    loadMembers();
+  </script>
+</body>
+</html>

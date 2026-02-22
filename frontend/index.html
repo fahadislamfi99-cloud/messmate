@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard — MessMate</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="app-wrapper">
+    <!-- Sidebar injected by sidebar.js -->
+    
+    <div class="main-content">
+      <div class="topbar">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button class="sidebar-toggle" id="sidebarToggle">☰</button>
+          <h1 class="topbar-title">Dashboard</h1>
+        </div>
+        <div class="topbar-actions">
+          <span id="currentDateDisplay" style="font-size:0.8rem; color:var(--text-muted);"></span>
+        </div>
+      </div>
+
+      <div class="page-content">
+        <!-- Stats -->
+        <div class="stats-grid" id="statsGrid">
+          <div class="stat-card orange">
+            <div class="stat-icon">👥</div>
+            <div class="stat-value" id="statMembers">-</div>
+            <div class="stat-label">Active Members</div>
+          </div>
+          <div class="stat-card green">
+            <div class="stat-icon">🍽️</div>
+            <div class="stat-value" id="statMeals">-</div>
+            <div class="stat-label">Meals This Month</div>
+          </div>
+          <div class="stat-card blue">
+            <div class="stat-icon">💰</div>
+            <div class="stat-value" id="statExpenses">-</div>
+            <div class="stat-label">Monthly Expenses</div>
+          </div>
+          <div class="stat-card yellow">
+            <div class="stat-icon">🌅</div>
+            <div class="stat-value" id="statToday">-</div>
+            <div class="stat-label">Today's Meal Entries</div>
+          </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <!-- Recent Bazar -->
+          <div class="card" style="grid-column: 1 / -1;">
+            <div class="card-header">
+              <h3 class="card-title">🛒 Recent Bazar Expenses</h3>
+              <a href="/bazar.html" style="font-size:0.8rem; color:var(--accent); text-decoration:none;">View all →</a>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Member</th>
+                    <th>Description</th>
+                    <th>Category</th>
+                    <th>Date</th>
+                    <th>Amount</th>
+                  </tr>
+                </thead>
+                <tbody id="recentBazarTable">
+                  <tr><td colspan="5" class="loading"><div class="spinner"></div>Loading...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Actions -->
+        <div class="card" style="margin-top: 1rem;">
+          <div class="card-header">
+            <h3 class="card-title">⚡ Quick Actions</h3>
+          </div>
+          <div class="card-body" style="display:flex; gap:0.75rem; flex-wrap:wrap;">
+            <a href="/meals.html" class="btn-accent">🍽️ Add Meal Entry</a>
+            <a href="/bazar.html" class="btn-accent" style="background:var(--blue);">🛒 Add Bazar Expense</a>
+            <a href="/report.html" class="btn-secondary">📋 View Monthly Report</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/sidebar.js"></script>
+  <script>
+    if (!auth.requireAuth()) throw new Error('Not authenticated');
+
+    document.getElementById('currentDateDisplay').textContent = new Date().toLocaleDateString('en-GB', {
+      weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    });
+
+    async function loadDashboard() {
+      const res = await api.get('/reports/dashboard');
+      if (!res || !res.ok) {
+        toast.error('Failed to load dashboard');
+        return;
+      }
+
+      const d = res.data.dashboard;
+      document.getElementById('statMembers').textContent = d.totalMembers;
+      document.getElementById('statMeals').textContent = d.monthlyMeals;
+      document.getElementById('statExpenses').textContent = utils.formatCurrency(d.monthlyExpenses);
+      document.getElementById('statToday').textContent = d.todayMealsCount;
+
+      const tbody = document.getElementById('recentBazarTable');
+      if (!d.recentBazar || d.recentBazar.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="empty-state"><div class="empty-icon">🛒</div><p>No bazar entries yet</p></td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = d.recentBazar.map(e => `
+        <tr>
+          <td><strong>${e.spendBy?.name || 'Unknown'}</strong></td>
+          <td>${e.description}</td>
+          <td>
+            <span class="category-dot cat-${e.category}" style="background:${utils.categoryColor(e.category)}"></span>
+            ${e.category}
+          </td>
+          <td>${utils.formatDate(e.date)}</td>
+          <td><strong style="color:var(--accent)">${utils.formatCurrency(e.amount)}</strong></td>
+        </tr>
+      `).join('');
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>

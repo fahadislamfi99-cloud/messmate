@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bazar Expense — MessMate</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+  <div class="app-wrapper">
+    <div class="main-content">
+      <div class="topbar">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <button class="sidebar-toggle" id="sidebarToggle">☰</button>
+          <h1 class="topbar-title">🛒 Bazar Expenses</h1>
+        </div>
+        <button class="btn-accent" onclick="openAddModal()">+ Add Expense</button>
+      </div>
+
+      <div class="page-content">
+        <!-- Filters -->
+        <div class="filter-bar">
+          <select id="filterMonth"></select>
+          <select id="filterYear"></select>
+          <button class="btn-accent" onclick="loadBazar()">🔍 Filter</button>
+        </div>
+
+        <!-- Total Card -->
+        <div class="rate-highlight" id="totalBazarCard">
+          <div>
+            <div style="font-size:0.75rem; color:var(--text-muted); font-weight:600; text-transform:uppercase; letter-spacing:0.05em;">Total Monthly Expense</div>
+            <div class="rate-value" id="totalBazarAmount">৳ 0.00</div>
+          </div>
+          <div style="font-size:2.5rem; opacity:0.3;">🛒</div>
+        </div>
+
+        <!-- Member Summary -->
+        <div class="card" style="margin-bottom:1rem;">
+          <div class="card-header">
+            <h3 class="card-title">Per Member Summary</h3>
+          </div>
+          <div id="memberBazarSummary" style="padding:1rem; display:flex; gap:0.75rem; flex-wrap:wrap;">
+            <div class="loading"><div class="spinner"></div></div>
+          </div>
+        </div>
+
+        <!-- Expenses Table -->
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Expense Records</h3>
+            <span id="expenseCount" style="font-size:0.8rem; color:var(--text-muted);"></span>
+          </div>
+          <div class="table-responsive">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Description</th>
+                  <th>Category</th>
+                  <th>Date</th>
+                  <th>Amount</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="bazarTableBody">
+                <tr><td colspan="6" class="loading"><div class="spinner"></div>Loading...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add/Edit Modal -->
+  <div class="modal-overlay" id="bazarModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title" id="bazarModalTitle">Add Bazar Expense</h3>
+        <button class="modal-close" onclick="closeBazarModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="editExpenseId">
+
+        <div class="form-group" id="memberSelectGroup">
+          <label class="form-label">Spent By</label>
+          <select class="form-select" id="bazarMember">
+            <option value="">Select member...</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Description</label>
+          <input type="text" class="form-control" id="bazarDesc" placeholder="e.g., Vegetables from market" required>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+          <div class="form-group">
+            <label class="form-label">Amount (৳)</label>
+            <input type="number" class="form-control" id="bazarAmount" placeholder="0.00" min="0" step="0.01" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Date</label>
+            <input type="date" class="form-control" id="bazarDate" required>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">Category</label>
+          <select class="form-select" id="bazarCategory">
+            <option value="vegetables">🥦 Vegetables</option>
+            <option value="meat">🥩 Meat</option>
+            <option value="fish">🐟 Fish</option>
+            <option value="rice">🌾 Rice</option>
+            <option value="oil">🛢️ Oil</option>
+            <option value="spices">🌶️ Spices</option>
+            <option value="utilities">⚡ Utilities</option>
+            <option value="other">📦 Other</option>
+          </select>
+        </div>
+
+        <div style="display:flex; gap:0.75rem; justify-content:flex-end;">
+          <button class="btn-secondary" onclick="closeBazarModal()">Cancel</button>
+          <button class="btn-accent" onclick="saveExpense()">Save Expense</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/sidebar.js"></script>
+  <script>
+    if (!auth.requireAuth()) throw new Error('Not authenticated');
+
+    const user = auth.getUser();
+    let members = [];
+
+    async function init() {
+      utils.populateMonthYearSelects('filterMonth', 'filterYear');
+
+      const res = await api.get('/members');
+      if (res && res.ok) {
+        members = res.data.members;
+        const sel = document.getElementById('bazarMember');
+        members.forEach(m => {
+          sel.innerHTML += `<option value="${m._id}">${m.name}</option>`;
+        });
+        if (!auth.isAdmin()) {
+          sel.value = user._id;
+          document.getElementById('memberSelectGroup').style.display = 'none';
+        }
+      }
+
+      await loadBazar();
+    }
+
+    async function loadBazar() {
+      const month = document.getElementById('filterMonth').value;
+      const year = document.getElementById('filterYear').value;
+
+      const tbody = document.getElementById('bazarTableBody');
+      tbody.innerHTML = `<tr><td colspan="6" class="loading"><div class="spinner"></div>Loading...</td></tr>`;
+
+      const [bazarRes, summaryRes] = await Promise.all([
+        api.get(`/bazar?month=${month}&year=${year}`),
+        api.get(`/bazar/by-member?month=${month}&year=${year}`)
+      ]);
+
+      if (!bazarRes || !bazarRes.ok) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:var(--red);text-align:center;">Failed to load data</td></tr>`;
+        return;
+      }
+
+      const expenses = bazarRes.data.expenses;
+      const total = bazarRes.data.total;
+      
+      document.getElementById('totalBazarAmount').textContent = utils.formatCurrency(total);
+      document.getElementById('expenseCount').textContent = `${expenses.length} entries`;
+
+      // Member summary
+      if (summaryRes && summaryRes.ok) {
+        const summaryDiv = document.getElementById('memberBazarSummary');
+        if (summaryRes.data.summary.length === 0) {
+          summaryDiv.innerHTML = '<p style="color:var(--text-muted); font-size:0.875rem;">No expenses this month</p>';
+        } else {
+          summaryDiv.innerHTML = summaryRes.data.summary.map(s => `
+            <div style="background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:0.875rem; min-width:150px;">
+              <div style="font-weight:600; font-size:0.875rem; margin-bottom:4px;">${s.memberName}</div>
+              <div style="font-family:'Syne',sans-serif; font-size:1.3rem; font-weight:800; color:var(--green);">${utils.formatCurrency(s.totalSpent)}</div>
+              <div style="font-size:0.75rem; color:var(--text-muted);">${s.count} entries</div>
+            </div>
+          `).join('');
+        }
+      }
+
+      if (expenses.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-icon">🛒</div><p>No expenses found</p></div></td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = expenses.map(e => `
+        <tr>
+          <td><strong>${e.spendBy?.name || 'Unknown'}</strong></td>
+          <td>${e.description}</td>
+          <td>
+            <span class="category-dot" style="background:${utils.categoryColor(e.category)}"></span>
+            ${e.category}
+          </td>
+          <td>${utils.formatDate(e.date)}</td>
+          <td><strong style="color:var(--accent)">${utils.formatCurrency(e.amount)}</strong></td>
+          <td>
+            <div style="display:flex;gap:4px;">
+              <button class="btn-icon" onclick="editExpense('${e._id}', '${e.spendBy?._id}', '${e.description.replace(/'/g,"\\'")}', ${e.amount}, '${new Date(e.date).toISOString().split('T')[0]}', '${e.category}')" title="Edit">✏️</button>
+              <button class="btn-icon danger" onclick="deleteExpense('${e._id}')" title="Delete">🗑️</button>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function openAddModal() {
+      document.getElementById('editExpenseId').value = '';
+      document.getElementById('bazarModalTitle').textContent = 'Add Bazar Expense';
+      document.getElementById('bazarDesc').value = '';
+      document.getElementById('bazarAmount').value = '';
+      document.getElementById('bazarDate').value = new Date().toISOString().split('T')[0];
+      document.getElementById('bazarCategory').value = 'vegetables';
+      if (!auth.isAdmin()) document.getElementById('bazarMember').value = user._id;
+      document.getElementById('bazarModal').classList.add('open');
+    }
+
+    function editExpense(id, memberId, desc, amount, date, category) {
+      document.getElementById('editExpenseId').value = id;
+      document.getElementById('bazarModalTitle').textContent = 'Edit Expense';
+      document.getElementById('bazarMember').value = memberId;
+      document.getElementById('bazarDesc').value = desc;
+      document.getElementById('bazarAmount').value = amount;
+      document.getElementById('bazarDate').value = date;
+      document.getElementById('bazarCategory').value = category;
+      document.getElementById('bazarModal').classList.add('open');
+    }
+
+    function closeBazarModal() {
+      document.getElementById('bazarModal').classList.remove('open');
+    }
+
+    async function saveExpense() {
+      const editId = document.getElementById('editExpenseId').value;
+      const spendBy = document.getElementById('bazarMember').value || user._id;
+      const description = document.getElementById('bazarDesc').value.trim();
+      const amount = parseFloat(document.getElementById('bazarAmount').value);
+      const date = document.getElementById('bazarDate').value;
+      const category = document.getElementById('bazarCategory').value;
+
+      if (!description || !amount || !date) { toast.error('Please fill required fields'); return; }
+      if (amount <= 0) { toast.error('Amount must be greater than 0'); return; }
+
+      const body = { spendBy, description, amount, date, category };
+
+      let res;
+      if (editId) {
+        res = await api.put(`/bazar/${editId}`, body);
+      } else {
+        res = await api.post('/bazar', body);
+      }
+
+      if (res && res.ok && res.data.success) {
+        toast.success(editId ? 'Expense updated!' : 'Expense added!');
+        closeBazarModal();
+        loadBazar();
+      } else {
+        toast.error(res?.data?.message || 'Failed to save expense');
+      }
+    }
+
+    async function deleteExpense(id) {
+      if (!confirm('Delete this expense?')) return;
+      const res = await api.delete(`/bazar/${id}`);
+      if (res && res.ok) {
+        toast.success('Expense deleted');
+        loadBazar();
+      } else {
+        toast.error('Failed to delete');
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
